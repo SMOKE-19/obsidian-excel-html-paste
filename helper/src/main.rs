@@ -71,14 +71,17 @@ fn usage() -> String {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn ensure_html_document(html: &str) -> String {
-    if html.contains(START_MARKER) && html.contains(END_MARKER) {
-        return html.to_string();
+    if let Some((_, rest)) = html.split_once(START_MARKER) {
+        if rest.contains(END_MARKER) {
+            return html.to_string();
+        }
     }
 
-    let lower = html.to_lowercase();
+    let html = html.replace(START_MARKER, "").replace(END_MARKER, "");
+    let lower = html.to_ascii_lowercase();
     if lower.contains("<html") {
         if let (Some(body_open), Some(body_close)) =
-            (find_body_open_end(html), lower.find("</body"))
+            (find_body_open_end(&lower), lower.find("</body"))
         {
             if body_open <= body_close {
                 return format!(
@@ -101,36 +104,77 @@ fn ensure_html_document(html: &str) -> String {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn find_body_open_end(html: &str) -> Option<usize> {
-    let lower = html.to_lowercase();
+fn find_body_open_end(lower: &str) -> Option<usize> {
     let body_start = lower.find("<body")?;
     let after_body = &lower[body_start..];
     Some(body_start + after_body.find('>')? + 1)
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn build_cf_html(html: &str) -> Vec<u8> {
-    let html_doc = ensure_html_document(html);
-    let start_marker_index =
-        html_doc.find(START_MARKER).expect("start marker") + START_MARKER.len();
-    let end_marker_index = html_doc.find(END_MARKER).expect("end marker");
-    let header_template = "Version:0.9\r\nStartHTML:{start_html:010}\r\nEndHTML:{end_html:010}\r\nStartFragment:{start_fragment:010}\r\nEndFragment:{end_fragment:010}\r\n";
-    let placeholder = header_template
-        .replace("{start_html:010}", "0000000000")
-        .replace("{end_html:010}", "0000000000")
-        .replace("{start_fragment:010}", "0000000000")
-        .replace("{end_fragment:010}", "0000000000");
-    let start_html = placeholder.len();
-    let start_fragment = start_html + html_doc[..start_marker_index].len();
-    let end_fragment = start_fragment + html_doc[start_marker_index..end_marker_index].len();
-    let end_html = start_html + html_doc.len();
-    let header = format!(
-        "Version:0.9\r\nStartHTML:{start_html:010}\r\nEndHTML:{end_html:010}\r\nStartFragment:{start_fragment:010}\r\nEndFragment:{end_fragment:010}\r\n"
-    );
+fn cf_html_header(
+    start_html: usize,
+    end_html: usize,
+    start_fragment: usize,
+    end_fragment: usize,
+) -> String {
+    format!("Version:0.9\r\nStartHTML:{start_html:010}\r\nEndHTML:{end_html:010}\r\nStartFragment:{start_fragment:010}\r\nEndFragment:{end_fragment:010}\r\n")
+}
 
-    let mut bytes = header.into_bytes();
+#[cfg_attr(not(windows), allow(dead_code))]
+fn build_cf_html(html: &str) -> Result<Vec<u8>, String> {
+    let html_doc = ensure_html_document(html);
+    let mut bytes = cf_html_header(0, 0, 0, 0).into_bytes();
+    let start_html = bytes.len();
     bytes.extend_from_slice(html_doc.as_bytes());
-    bytes
+    // Rust str::find returns a UTF-8 byte index, including for multibyte cell text.
+    let fragment = html_doc.find(START_MARKER).ok_or("missing StartFragment")? + START_MARKER.len();
+    let start_fragment = start_html + fragment;
+    let end_fragment = start_fragment
+        + html_doc[fragment..]
+            .find(END_MARKER)
+            .ok_or("missing EndFragment")?;
+    let header = cf_html_header(start_html, bytes.len(), start_fragment, end_fragment);
+    if header.len() != start_html {
+        return Err("CF_HTML offset exceeds ten digits".to_string());
+    }
+    bytes[..start_html].copy_from_slice(header.as_bytes());
+    bytes.push(0); // Clipboard terminator is outside EndHTML.
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cf_html_offsets_select_exact_utf8_bytes() {
+        let table = "<table><tr><td>한글😀</td></tr></table>";
+        let doc = format!("<html><head><title>시트İ</title></head><body>앞{START_MARKER}{table}{END_MARKER}뒤</body></html>");
+        let bytes = build_cf_html(&doc).unwrap();
+        let payload = std::str::from_utf8(&bytes).unwrap();
+        let offsets: Vec<usize> = payload
+            .lines()
+            .skip(1)
+            .take(4)
+            .map(|line| {
+                let (_, value) = line.split_once(':').unwrap();
+                assert_eq!(value.len(), 10);
+                value.parse().unwrap()
+            })
+            .collect();
+        assert_eq!(&bytes[offsets[0]..offsets[1]], doc.as_bytes());
+        assert_eq!(&bytes[offsets[2]..offsets[3]], table.as_bytes());
+        assert_eq!(&bytes[offsets[1]..], &[0]);
+    }
+
+    #[test]
+    fn repairs_orphan_marker_without_shifting_unicode_tag_positions() {
+        let html = "<HTML lang='İ'><BODY>값<!--EndFragment--></BODY></HTML>";
+        assert_eq!(
+            ensure_html_document(html),
+            format!("<HTML lang='İ'><BODY>{START_MARKER}값{END_MARKER}</BODY></HTML>")
+        );
+    }
 }
 
 #[cfg(not(windows))]
@@ -178,7 +222,7 @@ fn read_html() -> Result<String, String> {
 #[cfg(windows)]
 fn write_html(html: &str, text: &str) -> Result<(), String> {
     let format = html_format()?;
-    let raw_html = build_cf_html(html);
+    let raw_html = build_cf_html(html)?;
     let unicode_text = to_wide_null(text);
     let ansi_text = to_ansi_null(text);
     let _clipboard = ClipboardGuard::open()?;

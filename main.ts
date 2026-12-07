@@ -1,6 +1,7 @@
 import { spawn } from "child_process";
 import { existsSync } from "fs";
 import { join } from "path";
+import { buildExcelClipboardHtml, extractClipboardHtml } from "./excel-clipboard";
 import {
   Editor,
   FileSystemAdapter,
@@ -246,10 +247,10 @@ export default class ExcelHtmlPastePlugin extends Plugin {
       throw new Error(this.t("noClipboardHtml"));
     }
 
-    let html: string | null = nativeHtml;
+    let html = nativeHtml ? extractClipboardHtml(nativeHtml) : "";
     if (!html && htmlBlob) {
       try {
-        html = await htmlBlob.text();
+        html = extractClipboardHtml(await htmlBlob.text());
       } catch (error) {
         throw new Error(`${this.t("htmlBlobReadFailed")}: ${this.errorMessage(error)}`);
       }
@@ -921,7 +922,7 @@ export default class ExcelHtmlPastePlugin extends Plugin {
   }
 
   private async writeHtmlToClipboard(html: string): Promise<void> {
-    const normalizedHtml = this.normalizeHtmlForClipboard(html);
+    const normalizedHtml = buildExcelClipboardHtml(html);
     const plainText = this.htmlToPlainText(normalizedHtml);
 
     if (this.isWindowsDesktop() && this.getNativeHelperPath()) {
@@ -1020,57 +1021,8 @@ export default class ExcelHtmlPastePlugin extends Plugin {
     });
   }
 
-  private normalizeHtmlForClipboard(html: string): string {
-    const cfHtml = this.extractCfHtmlDocument(html);
-    if (cfHtml) {
-      return cfHtml;
-    }
-
-    const body = html;
-
-    if (/<html[\s>]/i.test(body)) {
-      return body;
-    }
-
-    return `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-</head>
-<body>
-${body}
-</body>
-</html>`;
-  }
-
-  private extractCfHtmlDocument(html: string): string | null {
-    if (!/^Version:/i.test(html.trimStart())) {
-      return null;
-    }
-
-    const startMatch = html.match(/StartHTML:(\d+)/i);
-    const endMatch = html.match(/EndHTML:(\d+)/i);
-    if (!startMatch || !endMatch) {
-      return null;
-    }
-
-    const start = Number(startMatch[1]);
-    const end = Number(endMatch[1]);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start) {
-      return null;
-    }
-
-    // CF_HTML offsets count UTF-8 bytes, including those in SourceURL.
-    const bytes = Buffer.from(html, "utf8");
-    if (end > bytes.length) {
-      return null;
-    }
-
-    return bytes.toString("utf8", start, end);
-  }
-
   private htmlToSearchMarkdown(html: string, sourcePath: string | null): string {
-    const doc = new DOMParser().parseFromString(this.normalizeHtmlForClipboard(html), "text/html");
+    const doc = new DOMParser().parseFromString(extractClipboardHtml(html), "text/html");
     const lines = [
       "# Excel HTML Paste Search Index",
       "",
