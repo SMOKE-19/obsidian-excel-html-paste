@@ -56,3 +56,49 @@
   border-color: var(--text-error);
   color: var(--text-error);
 }
+
+.modal.excel-repair-modal {
+  width: min(760px, 94vw);
+}
+
+.excel-repair-modal .excel-repair-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-3);
+}
+
+.excel-repair-modal .excel-repair-actions > :first-child {
+  margin-inline-end: auto;
+}
+
+.excel-repair-modal .excel-repair-list {
+  max-height: 45vh;
+  overflow: auto;
+}
+
+.excel-repair-modal .excel-repair-choice {
+  display: block;
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  margin-bottom: var(--size-4-2);
+  overflow-wrap: anywhere;
+}
+
+.excel-repair-modal .excel-repair-caption {
+  margin-block-start: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.excel-repair-modal pre {
+  margin: var(--size-4-1) 0;
+  padding: var(--size-4-2);
+  background: var(--background-secondary);
+  white-space: pre;
+  overflow: auto;
+  max-height: 22vh;
+  tab-size: 4;
+}

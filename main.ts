@@ -3,6 +3,7 @@ import { existsSync } from "fs";
 import { join } from "path";
 import { assetIndent, assetInsertion, CODE_BLOCK, editAssetBlock } from "./asset-block";
 import { buildExcelClipboardHtml, extractClipboardHtml } from "./excel-clipboard";
+import { RepairModal } from "./repair-modal";
 import {
   Editor,
   FileSystemAdapter,
@@ -63,6 +64,31 @@ type Locale = "en" | "ko";
 const STRINGS: Record<Locale, Record<string, string>> = {
   en: {
     pasteMenu: "Paste Excel table (HTML)",
+    repairCommand: "Repair Excel table indentation in vault",
+    scanning: "Scanning notes…",
+    repairHint: "Select the changes to apply. Each original note is backed up before editing. Closing during recovery stops remaining edits.",
+    nothingToRepair: "No unambiguous indentation repairs found.",
+    indexUnavailable: "Note index unavailable or outdated",
+    uncertain: "List context unclear or block already aligned",
+    invalidAsset: "Missing or invalid Excel asset",
+    readFailed: "Could not read note",
+    skipped: "Skipped",
+    selectAll: "Select all",
+    selectNone: "Clear selection",
+    prevPage: "Previous",
+    nextPage: "Next",
+    cancelRepair: "Cancel",
+    applyRepair: "Back up and repair selected",
+    beforeRepair: "Before",
+    afterRepair: "After",
+    applying: "Backing up and repairing…",
+    changed: "Note changed or operation cancelled; skipped",
+    backupFailed: "Could not verify backup; note untouched",
+    writeFailed: "Could not save; check backup",
+    savedNotes: "Notes saved:",
+    savedTables: "Tables repaired:",
+    backupPath: "Backup folder in vault (only for attempted writes):",
+    closeRepair: "Close",
     readClipboardFailed: "Could not read Excel HTML data from the clipboard.",
     noImageData: "No image data found. Saving HTML-only asset.",
     assetInserted: "Inserted Excel HTML asset.",
@@ -112,6 +138,31 @@ const STRINGS: Record<Locale, Record<string, string>> = {
   },
   ko: {
     pasteMenu: "Excel 표(HTML) 붙여넣기",
+    repairCommand: "보관함 Excel 표 들여쓰기 일괄 복구",
+    scanning: "노트 확인 중…",
+    repairHint: "변경 전후를 비교한 뒤 복구할 표를 선택하세요. 노트마다 원본을 백업한 후 수정합니다. 진행 중 창을 닫으면 남은 작업을 중단합니다.",
+    nothingToRepair: "들여쓰기를 확실히 복구할 수 있는 표가 없습니다.",
+    indexUnavailable: "노트 색인 미완료 또는 경로 변경",
+    uncertain: "목록 위치가 불명확하거나 이미 정렬된 표",
+    invalidAsset: "Excel 표 정보가 없거나 올바르지 않음",
+    readFailed: "노트 읽기 실패",
+    skipped: "건너뛴 항목",
+    selectAll: "전체 선택",
+    selectNone: "전체 해제",
+    prevPage: "이전",
+    nextPage: "다음",
+    cancelRepair: "취소",
+    applyRepair: "백업 후 선택 복구",
+    beforeRepair: "변경 전",
+    afterRepair: "변경 후",
+    applying: "백업 및 복구 중…",
+    changed: "노트 변경 또는 작업 중단으로 건너뜀",
+    backupFailed: "원본 백업 확인 실패 · 노트 변경 없음",
+    writeFailed: "저장 실패 · 백업 확인 필요",
+    savedNotes: "저장한 노트",
+    savedTables: "복구한 표",
+    backupPath: "보관함 내 백업 경로(백업을 시도한 노트만 해당):",
+    closeRepair: "닫기",
     readClipboardFailed: "클립보드에서 Excel HTML 데이터를 읽지 못했습니다.",
     noImageData: "이미지 데이터가 없어 HTML만 asset으로 저장합니다.",
     assetInserted: "Excel HTML asset을 삽입했습니다.",
@@ -163,9 +214,34 @@ const STRINGS: Record<Locale, Record<string, string>> = {
 
 export default class ExcelHtmlPastePlugin extends Plugin {
   private locale: Locale = "en";
+  private repairModal: RepairModal | null = null;
 
   async onload() {
     this.locale = getLanguage().toLowerCase().startsWith("ko") ? "ko" : "en";
+
+    this.addCommand({
+      id: "repair-table-indentation",
+      name: this.t("repairCommand"),
+      callback: () => {
+        if (this.repairModal) return;
+        this.repairModal = new RepairModal(
+          this.app,
+          key => this.t(key),
+          async path => {
+            if (!path.endsWith("/meta.json") || !this.isManagedAssetPath(path.slice(0, -10))) return false;
+            try {
+              this.validateMeta(JSON.parse(await this.app.vault.adapter.read(path)));
+              return true;
+            } catch {
+              return false;
+            }
+          },
+          () => { this.repairModal = null; }
+        );
+        this.repairModal.open();
+      }
+    });
+    this.register(() => this.repairModal?.close());
 
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor, info) => {

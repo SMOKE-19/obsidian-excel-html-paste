@@ -49,6 +49,61 @@ export function assetInsertion(
   };
 }
 
+export interface IndentRepair {
+  start: number;
+  end: number;
+  metaPath: string;
+  before: string;
+  after: string;
+  following: string;
+}
+
+// Only consider complete, top-level code sections identified by Obsidian.
+// Requiring the legacy layout also excludes explicit indent metadata.
+export function planIndentRepair(lines: string[], start: number, end: number): IndentRepair | null {
+  const line = (i: number) => (lines[i] ?? "").replace(/\r$/, "");
+  if (start < 1 || (end - start !== 2 && end - start !== 3) ||
+      line(start) !== "```" + CODE_BLOCK || line(end) !== "```") return null;
+  const path = /^path: (.+\/meta\.json)$/.exec(line(start + 1))?.[1];
+  if (!path || (end - start === 3 && !/^updatedAt: \S+$/.test(line(start + 2)))) return null;
+
+  const previous = line(start - 1);
+  const indent = /^[ \t]*/.exec(previous)![0];
+  const content = previous.slice(indent.length);
+  const marker = listMarker.exec(content)?.[0];
+  const whitespaceOnly = !content && !!indent;
+  if ((!marker && !whitespaceOnly) || /^([*-])(?:[ \t]*\1){2,}[ \t]*$/.test(content)) return null;
+  const width = columns(indent);
+  if ((whitespaceOnly || width >= 4) && !inList(width, start - 1, line)) return null;
+
+  // A dropped fence must be bracketed by compatible list structure. Do not
+  // infer ownership from an isolated preceding bullet, even at end of file.
+  const next = line(end + 1).trim() ? line(end + 1) : line(end + 2);
+  const nextIndent = /^[ \t]*/.exec(next)![0];
+  const nextText = next.slice(nextIndent.length);
+  const nextMarker = listMarker.exec(nextText)?.[0];
+  const continuation = marker ? indent + " ".repeat(columns(marker)) : indent;
+  if (!nextText || /^(?:[>#`~]|%%|<!--)/.test(nextText)) return null;
+  if (nextMarker) {
+    if (nextIndent !== indent || (marker && marker.trim().slice(-1) !== nextMarker.trim().slice(-1))) return null;
+  } else if (nextIndent !== continuation) {
+    return null;
+  }
+
+  const inline = whitespaceOnly || content === marker;
+  const block = lines.slice(start, end + 1);
+  const after = (inline ? previous : lines[start - 1] + "\n" + continuation) +
+    block.join("\n" + continuation);
+  return {
+    start,
+    end,
+    metaPath: path,
+    before: lines.slice(start - 1, end + 1).join("\n"),
+    after,
+    following: next
+  };
+}
+
 export function assetIndent(source: string): number {
   const match = /^[ \t]*indent:[ \t]*(\d{1,4})[ \t]*\r?$/m.exec(source);
   return match ? Number(match[1]) : 0;

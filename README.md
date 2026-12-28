@@ -104,6 +104,14 @@ Switch to **Reading view** to see the table preview. Click **HTML** on the previ
 
 The Windows demo uses the `with-helper` ZIP. The sample's merged header, fill colors, and borders are visible after pasting back into Excel. The destination column widths can differ. To fit them to the text, select the pasted columns and double-click a column heading boundary.
 
+## Repair indentation in existing notes
+
+Run **Repair Excel table indentation in vault** from the command palette. The preview lists misplaced legacy blocks with matching list context on both sides and valid managed metadata. Examples inside code fences, uncertain placements and end-of-note blocks are not inferred.
+
+Nothing is selected initially. Review each note and line, select individual tables or **Select all** across pages, then choose **Back up and repair selected**. Changed notes and failed backups are skipped. Closing the dialog stops pending edits without undoing saved notes.
+
+Original notes are retained in the vault under `.excel-html-paste-backups/<run-id>/<original-path>.md.bak`. To undo a repair, close the note, preserve any later edits, then copy the backup over the original without the `.bak` extension. Backups contain full note text and are not removed automatically.
+
 ## Asset Management
 
 Right-click a rendered Excel asset to access these actions:
