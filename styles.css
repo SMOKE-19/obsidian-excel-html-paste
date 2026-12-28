@@ -1,7 +1,8 @@
 .excel-html-wrapper {
   position: relative;
   display: inline-block;
-  max-width: 100%;
+  margin-inline-start: min(var(--excel-indent, 0px), 50%);
+  max-width: calc(100% - min(var(--excel-indent, 0px), 50%));
   line-height: 0;
 }
 

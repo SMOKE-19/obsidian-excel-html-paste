@@ -1,6 +1,7 @@
 import { spawn } from "child_process";
 import { existsSync } from "fs";
 import { join } from "path";
+import { assetIndent, assetInsertion, CODE_BLOCK, editAssetBlock } from "./asset-block";
 import { buildExcelClipboardHtml, extractClipboardHtml } from "./excel-clipboard";
 import {
   Editor,
@@ -15,7 +16,6 @@ import {
 } from "obsidian";
 
 const ASSET_ROOT = "assets/excel-paste";
-const CODE_BLOCK = "excel-html-asset";
 const ASSET_TYPE = "excel-html-paste";
 
 interface ClipboardExcelPayload {
@@ -209,7 +209,13 @@ export default class ExcelHtmlPastePlugin extends Plugin {
 
     try {
       const asset = await this.createExcelAsset(payload, sourcePath);
-      editor.replaceSelection(this.buildCodeBlock(asset.metaPath));
+      const from = editor.getCursor("from");
+      const before = editor.getLine(from.line).slice(0, from.ch);
+      const insertion = assetInsertion(asset.metaPath, before, from.line, (line) => editor.getLine(line));
+      if (insertion.remove) {
+        editor.setSelection({ line: from.line, ch: from.ch - insertion.remove }, editor.getCursor("to"));
+      }
+      editor.replaceSelection(insertion.text);
       new Notice(this.t("assetInserted"));
     } catch (error) {
       this.reportError(this.t("assetSaveFailed"), error);
@@ -385,19 +391,6 @@ export default class ExcelHtmlPastePlugin extends Plugin {
     }
   }
 
-  private buildCodeBlock(metaPath: string, updatedAt?: string): string {
-    return `\n${this.buildCodeBlockSection(metaPath, updatedAt)}\n`;
-  }
-
-  private buildCodeBlockSection(metaPath: string, updatedAt?: string): string {
-    const lines = [`\`\`\`${CODE_BLOCK}`, `path: ${metaPath}`];
-    if (updatedAt) {
-      lines.push(`updatedAt: ${updatedAt}`);
-    }
-    lines.push("```");
-    return lines.join("\n");
-  }
-
   private async renderExcelAsset(
     source: string,
     el: HTMLElement,
@@ -437,6 +430,10 @@ export default class ExcelHtmlPastePlugin extends Plugin {
       meta
     };
     const wrapper = el.createDiv({ cls: "excel-html-wrapper" });
+    const indent = assetIndent(source);
+    if (indent) {
+      wrapper.style.setProperty("--excel-indent", `${indent}ch`);
+    }
     this.registerAssetContextMenu(wrapper, el, ctx, asset);
 
     if (meta.image) {
@@ -532,7 +529,7 @@ export default class ExcelHtmlPastePlugin extends Plugin {
     try {
       const payload = await this.readExcelClipboard();
       const updatedAt = await this.replaceAssetFilesInPlace(currentAsset, payload, ctx.sourcePath, mode);
-      await this.replaceRenderedCodeBlock(el, ctx, this.buildCodeBlockSection(currentAsset.metaPath, updatedAt));
+      await this.replaceRenderedCodeBlock(el, ctx, currentAsset.metaPath, updatedAt);
       const message = mode === "archive"
         ? this.t("replaceArchivedSuccess")
         : this.t("replaceOverwriteSuccess");
@@ -725,7 +722,7 @@ export default class ExcelHtmlPastePlugin extends Plugin {
     }
 
     try {
-      await this.replaceRenderedCodeBlock(el, ctx, "");
+      await this.replaceRenderedCodeBlock(el, ctx, asset.metaPath);
     } catch (error) {
       this.reportError(this.t("removeBlockFailed"), error);
       return;
@@ -742,7 +739,8 @@ export default class ExcelHtmlPastePlugin extends Plugin {
   private async replaceRenderedCodeBlock(
     el: HTMLElement,
     ctx: MarkdownPostProcessorContext,
-    replacement: string
+    metaPath: string,
+    updatedAt?: string
   ): Promise<void> {
     const sourceFile = this.getFile(ctx.sourcePath);
     if (!sourceFile) {
@@ -754,13 +752,11 @@ export default class ExcelHtmlPastePlugin extends Plugin {
       throw new Error(this.t("sectionMissing"));
     }
 
-    const content = await this.app.vault.read(sourceFile);
-    const newline = content.includes("\r\n") ? "\r\n" : "\n";
-    const lines = content.split(/\r?\n/);
-    const replacementLines = replacement ? replacement.split("\n") : [];
-
-    lines.splice(section.lineStart, section.lineEnd - section.lineStart + 1, ...replacementLines);
-    await this.app.vault.modify(sourceFile, lines.join(newline));
+    await this.app.vault.process(sourceFile, (content) => {
+      const result = editAssetBlock(content, section, metaPath, updatedAt);
+      if (result === null) throw new Error(this.t("sectionMissing"));
+      return result;
+    });
   }
 
   private async deleteAssetFolder(basePath: string): Promise<void> {

@@ -98,6 +98,8 @@ path: assets/excel-paste/{id}/meta.json
 ```
 ````
 
+On a blank line or an empty list item, the table starts on the current line. After text it starts on the next line within the same item. The line after the table keeps the continuation indent. Outside lists, `indent:` records the preview offset so a tab or four spaces do not turn the asset into literal Markdown code.
+
 Switch to **Reading view** to see the table preview. Click **HTML** on the preview, return to Excel, select a destination cell, and paste with **Ctrl+V**. If Excel supplies no clipboard image, Obsidian shows an HTML-only fallback with the same **HTML** copy button.
 
 The Windows demo uses the `with-helper` ZIP. The sample's merged header, fill colors, and borders are visible after pasting back into Excel. The destination column widths can differ. To fit them to the text, select the pasted columns and double-click a column heading boundary.
