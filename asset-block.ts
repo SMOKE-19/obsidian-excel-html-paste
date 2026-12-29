@@ -50,9 +50,12 @@ export function assetInsertion(
 }
 
 export interface IndentRepair {
+  kind: "repairable" | "uncertain";
+  reason: "emptyMarker" | "matchingMarkers" | "weakContext";
   start: number;
   end: number;
   metaPath: string;
+  preceding: string;
   before: string;
   after: string;
   following: string;
@@ -78,11 +81,12 @@ export function planIndentRepair(lines: string[], start: number, end: number): I
 
   // A dropped fence must be bracketed by compatible list structure. Do not
   // infer ownership from an isolated preceding bullet, even at end of file.
-  const next = line(end + 1).trim() ? line(end + 1) : line(end + 2);
+  const adjacent = !!line(end + 1).trim();
+  const next = line(end + (adjacent ? 1 : 2));
   const nextIndent = /^[ \t]*/.exec(next)![0];
   const nextText = next.slice(nextIndent.length);
   const nextMarker = listMarker.exec(nextText)?.[0];
-  const continuation = marker ? indent + " ".repeat(columns(marker)) : indent;
+  const continuation = marker ? indent + " ".repeat(columns(indent + marker) - width) : indent;
   if (!nextText || /^(?:[>#`~]|%%|<!--)/.test(nextText)) return null;
   if (nextMarker) {
     if (nextIndent !== indent || (marker && marker.trim().slice(-1) !== nextMarker.trim().slice(-1))) return null;
@@ -90,17 +94,23 @@ export function planIndentRepair(lines: string[], start: number, end: number): I
     return null;
   }
 
+  // Sibling markers bracket independent tables too. Only a stranded marker
+  // followed immediately after the fence by its continuation qualifies for bulk.
+  const repairable = content === marker && adjacent && !nextMarker;
   const inline = whitespaceOnly || content === marker;
   const block = lines.slice(start, end + 1);
   const after = (inline ? previous : lines[start - 1] + "\n" + continuation) +
     block.join("\n" + continuation);
   return {
+    kind: repairable ? "repairable" : "uncertain",
+    reason: repairable ? "emptyMarker" : marker && nextMarker ? "matchingMarkers" : "weakContext",
     start,
     end,
     metaPath: path,
+    preceding: start > 1 ? line(start - 2) + "\n" : "",
     before: lines.slice(start - 1, end + 1).join("\n"),
     after,
-    following: next
+    following: adjacent ? next : line(end + 1) + "\n" + next
   };
 }
 

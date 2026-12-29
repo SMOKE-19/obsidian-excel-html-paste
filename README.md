@@ -74,9 +74,11 @@ The Windows demo uses the `with-helper` ZIP. The sample's merged header, fill co
 
 ## Repair indentation in existing notes
 
-Run **Repair Excel table indentation in vault** from the command palette. The preview lists misplaced legacy blocks with matching list context on both sides and valid managed metadata. Examples inside code fences, uncertain placements and end-of-note blocks are not inferred.
+Run **Repair Excel table indentation in vault** from the command palette. The preview requires an indexed legacy block and valid managed metadata. Examples inside code fences and end-of-note blocks are excluded.
 
-Nothing is selected initially. Review each note and line, select individual tables or **Select all** across pages, then choose **Back up and repair selected**. Changed notes and failed backups are skipped. Closing the dialog stops pending edits without undoing saved notes.
+Nothing is selected initially. **Select all repairable** selects only tables between an empty list marker and its immediate indented continuation across pages. Matching list markers alone are **Uncertain**. Check the reason and before/after context, then select an uncertain table individually only if it belongs in the list. Bulk selection and clearing leave these choices untouched.
+
+Choose **Back up and repair selected**. Changed notes and failed backups are skipped. Closing the dialog stops pending edits without undoing saved notes.
 
 Original notes are retained in the vault under `.excel-html-paste-backups/<run-id>/<original-path>.md.bak`. To undo a repair, close the note, preserve any later edits, then copy the backup over the original without the `.bak` extension. Backups contain full note text and are not removed automatically.
 
