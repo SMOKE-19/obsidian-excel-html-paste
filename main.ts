@@ -1,12 +1,8 @@
-import { spawn } from "child_process";
-import { existsSync } from "fs";
-import { join } from "path";
 import { assetIndent, assetInsertion, CODE_BLOCK, editAssetBlock } from "./asset-block";
-import { buildExcelClipboardHtml, extractClipboardHtml } from "./excel-clipboard";
+import { browserClipboardHtml, extractClipboardHtml, readClipboardItems } from "./excel-clipboard";
 import { RepairModal } from "./repair-modal";
 import {
   Editor,
-  FileSystemAdapter,
   MarkdownPostProcessorContext,
   Menu,
   Notice,
@@ -98,7 +94,6 @@ const STRINGS: Record<Locale, Record<string, string>> = {
     noClipboardHtml: "Clipboard does not contain text/html data.",
     htmlBlobReadFailed: "Failed to convert HTML Blob to text",
     emptyClipboardHtml: "Clipboard HTML data is empty.",
-    nativeReadFailed: "Windows native HTML read failed. Saving through browser clipboard fallback.",
     rollbackPartialFailed: "Failed to rollback some generated files. Check the console.",
     missingAssetPath: "Excel HTML asset path is missing.",
     missingMeta: "Could not find meta.json",
@@ -123,11 +118,9 @@ const STRINGS: Record<Locale, Record<string, string>> = {
     currentNoteMissing: "Could not find the current note",
     sectionMissing: "Could not locate this rendered asset in the note. Refresh Reading view and try again.",
     historyPathFailed: "Could not create a history filename",
-    nativeCopyFailed: "Windows native HTML copy failed. Retrying with browser clipboard fallback.",
     clipboardWriteApiUnavailable: "Clipboard API is unavailable.",
     textHtmlWriteUnavailable: "This environment cannot write text/html to the clipboard, so plain text was copied.",
     clipboardWriteUnavailable: "Clipboard write API is unavailable.",
-    nativeHelperMissing: "Windows native clipboard helper was not found.",
     invalidMetaObject: "meta.json is not an object.",
     unsupportedAssetType: "Unsupported asset type.",
     unsupportedAssetVersion: "Unsupported asset version.",
@@ -172,7 +165,6 @@ const STRINGS: Record<Locale, Record<string, string>> = {
     noClipboardHtml: "클립보드에 text/html 데이터가 없습니다.",
     htmlBlobReadFailed: "HTML Blob을 텍스트로 변환하지 못했습니다",
     emptyClipboardHtml: "클립보드 HTML 데이터가 비어 있습니다.",
-    nativeReadFailed: "Windows native HTML 읽기에 실패해 브라우저 클립보드로 저장합니다.",
     rollbackPartialFailed: "일부 생성 파일 rollback에 실패했습니다. 콘솔을 확인하세요.",
     missingAssetPath: "Excel HTML asset path가 없습니다.",
     missingMeta: "meta.json을 찾을 수 없습니다",
@@ -197,11 +189,9 @@ const STRINGS: Record<Locale, Record<string, string>> = {
     currentNoteMissing: "현재 문서를 찾을 수 없습니다",
     sectionMissing: "렌더된 asset의 문서 위치를 찾지 못했습니다. 읽기 화면을 새로고침한 뒤 다시 시도하세요.",
     historyPathFailed: "이력 파일명을 만들 수 없습니다",
-    nativeCopyFailed: "Windows native HTML 복사에 실패해 브라우저 클립보드 방식으로 재시도합니다.",
     clipboardWriteApiUnavailable: "Clipboard API를 사용할 수 없습니다.",
     textHtmlWriteUnavailable: "이 환경은 text/html 클립보드 쓰기를 지원하지 않아 일반 텍스트로 복사했습니다.",
     clipboardWriteUnavailable: "Clipboard write API를 사용할 수 없습니다.",
-    nativeHelperMissing: "Windows native clipboard helper를 찾을 수 없습니다.",
     invalidMetaObject: "meta.json이 객체가 아닙니다.",
     unsupportedAssetType: "지원하지 않는 asset type입니다.",
     unsupportedAssetVersion: "지원하지 않는 asset version입니다.",
@@ -305,7 +295,7 @@ export default class ExcelHtmlPastePlugin extends Plugin {
 
     let items: ClipboardItems;
     try {
-      items = await navigator.clipboard.read();
+      items = await readClipboardItems(navigator.clipboard, this.isWindowsDesktop());
     } catch (error) {
       throw new Error(`${this.t("clipboardReadFailed")}: ${this.errorMessage(error)}`);
     }
@@ -323,19 +313,15 @@ export default class ExcelHtmlPastePlugin extends Plugin {
       }
     }
 
-    const nativeHtml = await this.tryReadHtmlWithNativeClipboard();
-
-    if (!htmlBlob && !nativeHtml) {
+    if (!htmlBlob) {
       throw new Error(this.t("noClipboardHtml"));
     }
 
-    let html = nativeHtml ? extractClipboardHtml(nativeHtml) : "";
-    if (!html && htmlBlob) {
-      try {
-        html = extractClipboardHtml(await htmlBlob.text());
-      } catch (error) {
-        throw new Error(`${this.t("htmlBlobReadFailed")}: ${this.errorMessage(error)}`);
-      }
+    let html: string;
+    try {
+      html = extractClipboardHtml(await htmlBlob.text());
+    } catch (error) {
+      throw new Error(`${this.t("htmlBlobReadFailed")}: ${this.errorMessage(error)}`);
     }
 
     if (!html?.trim()) {
@@ -348,25 +334,6 @@ export default class ExcelHtmlPastePlugin extends Plugin {
       html,
       imageBuffer
     };
-  }
-
-  private async tryReadHtmlWithNativeClipboard(): Promise<string | null> {
-    if (!this.isWindowsDesktop()) {
-      return null;
-    }
-
-    const helperPath = this.getNativeHelperPath();
-    if (!helperPath) {
-      return null;
-    }
-
-    try {
-      return await this.runNativeHelper(["read-html"], "");
-    } catch (error) {
-      console.warn(`Native clipboard read failed via ${helperPath}; falling back to browser clipboard.`, error);
-      new Notice(this.t("nativeReadFailed"));
-      return null;
-    }
   }
 
   private async createExcelAsset(
@@ -994,18 +961,8 @@ export default class ExcelHtmlPastePlugin extends Plugin {
   }
 
   private async writeHtmlToClipboard(html: string): Promise<void> {
-    const normalizedHtml = buildExcelClipboardHtml(html);
+    const normalizedHtml = browserClipboardHtml(html, this.isWindowsDesktop());
     const plainText = this.htmlToPlainText(normalizedHtml);
-
-    if (this.isWindowsDesktop() && this.getNativeHelperPath()) {
-      try {
-        await this.writeHtmlWithNativeClipboard(normalizedHtml, plainText);
-        return;
-      } catch (error) {
-        console.warn("Native clipboard helper failed; falling back to browser clipboard.", error);
-        new Notice(this.t("nativeCopyFailed"));
-      }
-    }
 
     if (!navigator.clipboard) {
       throw new Error(this.t("clipboardWriteApiUnavailable"));
@@ -1031,66 +988,6 @@ export default class ExcelHtmlPastePlugin extends Plugin {
 
   private isWindowsDesktop(): boolean {
     return typeof process !== "undefined" && process.platform === "win32";
-  }
-
-  private async writeHtmlWithNativeClipboard(html: string, text: string): Promise<void> {
-    const payload = JSON.stringify({ html, text });
-    await this.runNativeHelper(["write-html"], payload);
-  }
-
-  private getNativeHelperPath(): string | null {
-    if (!this.isWindowsDesktop() || !(this.app.vault.adapter instanceof FileSystemAdapter)) {
-      return null;
-    }
-
-    const helperName = process.arch === "arm64"
-      ? "excel-html-clipboard-win32-arm64.exe"
-      : "excel-html-clipboard-win32-x64.exe";
-
-    const pluginDir = this.manifest.dir ?? join(this.app.vault.configDir, "plugins", this.manifest.id);
-    const helperPath = join(this.app.vault.adapter.getBasePath(), pluginDir, "bin", helperName);
-    return existsSync(helperPath) ? helperPath : null;
-  }
-
-  private runNativeHelper(args: string[], input: string): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const helperPath = this.getNativeHelperPath();
-      if (!helperPath) {
-        reject(new Error(this.t("nativeHelperMissing")));
-        return;
-      }
-
-      const child = spawn(helperPath, args, {
-        windowsHide: true,
-        stdio: ["pipe", "pipe", "pipe"]
-      });
-      const stdout: string[] = [];
-      const stderr: string[] = [];
-      const timer = window.setTimeout(() => {
-        child.kill();
-        reject(new Error("Native clipboard helper timed out."));
-      }, 10000);
-
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (chunk: string) => stdout.push(chunk));
-      child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
-      child.on("error", (error) => {
-        window.clearTimeout(timer);
-        reject(error);
-      });
-      child.on("close", (code) => {
-        window.clearTimeout(timer);
-        if (code === 0) {
-          resolve(stdout.join(""));
-          return;
-        }
-
-        reject(new Error(stderr.join("").trim() || stdout.join("").trim() || `Native clipboard helper exited with code ${code}.`));
-      });
-
-      child.stdin.write(input);
-      child.stdin.end();
-    });
   }
 
   private htmlToSearchMarkdown(html: string, sourcePath: string | null): string {

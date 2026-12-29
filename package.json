@@ -1,13 +1,11 @@
 {
   "name": "obsidian-excel-html-paste",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Paste Excel HTML clipboard data into Obsidian as managed image/html assets.",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
-    "build:helper": "cargo build --manifest-path helper/Cargo.toml --release",
-    "build:helper:win64": "cargo build --manifest-path helper/Cargo.toml --release --target x86_64-pc-windows-msvc"
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
   },
   "keywords": [
     "obsidian",

@@ -6,8 +6,7 @@ Excel HTML Paste is an Obsidian plugin that stores tables copied from Excel as m
 
 ## Quick Start
 
-- On Windows x64, choose the `with-helper` ZIP for more reliable Excel formatting when copying a table back to Excel. Choose `no-helper` to use the basic workflow without the helper executable. [Download from Releases](https://github.com/SMOKE-19/obsidian-excel-html-paste/releases/latest)
-- The optional helper's Rust source and GitHub Actions build are published in this repository. [Helper source](helper/src/main.rs) · [Build workflow](.github/workflows/build-plugin.yml) · [Build it yourself](helper/README.md)
+- This source builds a standalone plugin without an executable. For published builds, follow the instructions for your version on [GitHub Releases](https://github.com/SMOKE-19/obsidian-excel-html-paste/releases/latest). Versions through v1.2.0 offered two ZIPs.
 - Follow [Windows installation](#installation), then try the [Excel → Obsidian → Excel workflow](#usage-flow).
 
 ## Features
@@ -19,7 +18,7 @@ Excel HTML Paste is an Obsidian plugin that stores tables copied from Excel as m
 - Renders `excel-html-asset` code blocks as image previews in Reading view
 - Provides an `HTML` button on rendered assets to copy the original HTML back to the clipboard
 - Provides rendered-asset context-menu actions for history-preserving replacement, full replacement, and deletion
-- On Windows, improves CF_HTML read/write behavior through a native clipboard helper
+- On Windows, requests HTML with Excel styles intact and copies HTML and plain text together
 
 ## Why Not Markdown Tables?
 
@@ -35,42 +34,11 @@ Use this plugin when:
 
 If you want an editable Markdown table, an Excel-to-Markdown plugin is usually a better fit. If you want a faithful visual preview plus preserved HTML source, this plugin is the intended tool.
 
-## UX With And Without The Windows Helper
+## Formatting on Windows
 
-The plugin can be used without the helper. The helper is not required for the basic asset workflow. However, on Windows, round-tripping Excel HTML formatting is most reliable when the helper is available.
+The plugin requests unsanitized HTML to retain Excel styles. Older Obsidian installers may only support standard reads, which can strip formatting. In that case, update the desktop installer. Notes display a preview image rather than executing the stored HTML. Review HTML for local paths or external references before sharing it.
 
-The helper is a small Rust native executable. It directly reads and writes the Windows `HTML Format` clipboard format, also known as CF_HTML. CF_HTML is not just a plain HTML string. It includes Windows-specific offset headers such as `StartHTML`, `EndHTML`, `StartFragment`, and `EndFragment`. Excel often handles this format more consistently than standard browser `text/html` clipboard data.
-
-### Without The Helper
-
-- `Paste Excel table (HTML)` reads `text/html` and `image/png` through the browser/Electron Clipboard API.
-- Asset creation, image preview, `table.html`, `table.search.md`, replacement, and deletion still work.
-- The `HTML` button writes `text/html` and `text/plain` through the standard Clipboard API.
-- Copying HTML into browsers, mail clients, and document editors will usually work.
-- Pasting back into Excel is environment-dependent. The table structure may survive, but formatting, merged cells, widths, colors, or Excel-specific details may be degraded.
-- If the helper is missing or fails, the plugin automatically falls back to this path and shows a `Notice` when possible.
-
-### With The Helper
-
-- On Windows Desktop, when the helper executable is found, the plugin first reads Excel clipboard HTML through the native CF_HTML path.
-- When the `HTML` button is clicked, the saved HTML is written directly to the Windows `HTML Format` clipboard format.
-- The helper also sets `CF_UNICODETEXT`, `CF_TEXT`, and `CF_OEMTEXT` fallback formats to improve paste compatibility with non-Excel applications.
-- Pasting back into Excel is more likely to preserve table structure and HTML formatting than the helperless path.
-- The helper is used only on Windows. On macOS, Linux, or Windows installations without the helper, the plugin falls back to the standard Clipboard API.
-
-### Practical Difference
-
-| Task | Without helper | With helper |
-| --- | --- | --- |
-| Save an Excel table into Obsidian | Works | Works |
-| Render image previews | Works | Works |
-| Create `table.search.md` | Works | Works |
-| Replace/delete managed assets | Works | Works |
-| Copy HTML into browsers or document apps | Usually works | Usually works |
-| Paste HTML back into Excel | Environment-dependent | More reliable |
-| Preserve Excel-like formatting round-trip | Hard to guarantee | Recommended path |
-
-In short, the helper is an optional component for improving **Windows Excel formatting round-trip quality**. It is not required for the core asset storage workflow.
+HTML is not a workbook backup. Formulas, precision beyond displayed values, custom number formats that show symbols, row heights and column widths may not survive a round trip. Keep the original `.xlsx` when exact values matter. To restore styles already missing from an old asset, copy the range from Excel and replace the asset.
 
 ## Usage Flow
 
@@ -129,8 +97,7 @@ Replacement operations include rollback handling where possible, so existing fil
 - `manifest.json`: Obsidian plugin metadata
 - `esbuild.config.mjs`: Bundles `main.ts` into `main.js`
 - `.github/workflows/build-plugin.yml`: Builds release artifacts with GitHub Actions and attaches them to tagged Releases
-- `helper/`: Rust native helper for Windows CF_HTML read/write support
-- `bin/`: Target location for packaged native helper executables
+- `excel-clipboard.ts`: Reading Excel styles and preparing clipboard HTML
 
 ## Build
 
@@ -148,24 +115,6 @@ npm run build
 
 `main.js` is a generated bundle. It is ignored by Git and produced by GitHub Actions for Release artifacts.
 
-Building the Windows native helper requires the Rust toolchain.
-
-```bash
-npm run build:helper:win64
-```
-
-Place the built helper executable at this path before packaging.
-
-```text
-bin/excel-html-clipboard-win32-x64.exe
-```
-
-The arm64 Windows helper should use this filename.
-
-```text
-bin/excel-html-clipboard-win32-arm64.exe
-```
-
 ## Installation
 
 1. Download the Windows installer, run it, and open or create a local vault in Obsidian. [Obsidian downloads](https://obsidian.md/download)
@@ -173,18 +122,16 @@ bin/excel-html-clipboard-win32-arm64.exe
 3. Copy the extracted `excel-html-paste` folder into your vault's `.obsidian/plugins/` directory. Create `plugins` if needed.
 4. In Obsidian, open **Settings → Community plugins**, turn on community plugins if prompted, and enable **Excel HTML Paste** under **Installed plugins**. Refresh the list if the plugin does not appear.
 
-The `with-helper` ZIP produces this layout.
+The standalone ZIP produces this layout.
 
 ```text
 .obsidian/plugins/excel-html-paste/
   manifest.json
   main.js
   styles.css
-  bin/
-    excel-html-clipboard-win32-x64.exe
 ```
 
-The `no-helper` ZIP provides the three plugin files. To install a self-built helper, place the executable under `bin/` as shown above. [Build instructions](helper/README.md)
+The plugin ignores any clipboard executable left under `bin/` after upgrading. You can remove that executable if you do not plan to roll back.
 
 ## Behavior Notes
 

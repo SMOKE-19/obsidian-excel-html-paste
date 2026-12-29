@@ -14,6 +14,31 @@ table {mso-displayed-decimal-separator:"\\.";mso-displayed-thousand-separator:"\
 --></style>`;
 const fragmentMarker = /<!--\s*(StartFragment|EndFragment)\s*-->/gi;
 
+// Chromium's default read drops Excel's Office stylesheet and cell metadata.
+// Read the HTML and PNG together so they belong to the same clipboard snapshot.
+export async function readClipboardItems(
+  clipboard: { read(options?: { unsanitized: string[] }): Promise<ClipboardItems> },
+  windows: boolean
+): Promise<ClipboardItems> {
+  if (windows) {
+    try {
+      return await clipboard.read({ unsanitized: ["text/html"] });
+    } catch (error) {
+      // An older engine can reject the option. Don't retry a permission denial.
+      if (!(error instanceof TypeError || (error instanceof DOMException && error.name === "NotSupportedError"))) {
+        throw error;
+      }
+    }
+  }
+  return clipboard.read();
+}
+
+export function browserClipboardHtml(input: string, windows: boolean): string {
+  const document = buildExcelClipboardHtml(input);
+  // Chromium adds its own CF_HTML header and selection markers on Windows.
+  return windows ? document.replace(fragmentMarker, "") : document;
+}
+
 // Old vault assets may still contain the entire Windows clipboard envelope.
 export function extractClipboardHtml(input: string): string {
   if (!/^\s*Version:/i.test(input)) return input;

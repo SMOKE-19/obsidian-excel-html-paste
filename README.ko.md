@@ -6,8 +6,7 @@ Excel에서 복사한 표를 Obsidian 문서에 관리형 asset으로 붙여넣�
 
 ## 빠른 시작
 
-- Windows x64에서 표를 Excel로 다시 붙여넣을 때 서식을 더 안정적으로 유지하려면 `with-helper` ZIP을 선택하세요. 실행 파일 없이 기본 기능을 사용하려면 `no-helper` ZIP을 선택하세요. [GitHub Releases에서 내려받기](https://github.com/SMOKE-19/obsidian-excel-html-paste/releases/latest)
-- 선택 구성인 helper의 Rust 소스와 GitHub Actions 빌드 설정은 이 저장소에 공개되어 있습니다. [Helper 소스](helper/src/main.rs) · [빌드 워크플로](.github/workflows/build-plugin.yml) · [직접 빌드](helper/README.md)
+- 이 소스는 별도 실행 파일 없이 동작합니다. [GitHub Releases](https://github.com/SMOKE-19/obsidian-excel-html-paste/releases/latest)에서 설치할 때는 해당 버전의 안내를 따르세요. v1.2.0까지는 두 종류의 ZIP이 제공됩니다.
 - [Windows 설치 방법](#설치-방법)을 따라 설치한 뒤 [Excel → Obsidian → Excel 사용 흐름](#사용-흐름)을 따라 해 보세요.
 
 ## 주요 기능
@@ -19,7 +18,7 @@ Excel에서 복사한 표를 Obsidian 문서에 관리형 asset으로 붙여넣�
 - 읽기 모드에서 `excel-html-asset` 코드블럭을 이미지 미리보기로 렌더링
 - 렌더링된 asset의 `HTML` 버튼으로 원본 HTML을 서식 포함 클립보드에 복사
 - 렌더링된 asset 우클릭 메뉴에서 이력 보관 교체, 완전 교체, 삭제 지원
-- Windows 환경에서는 native clipboard helper를 통해 CF_HTML 읽기/쓰기를 보강
+- Windows에서는 Excel의 서식 정보가 포함된 HTML을 요청하고, 다시 복사할 때 HTML과 일반 텍스트를 함께 제공
 
 ## 왜 Markdown 표로 변환하지 않나요?
 
@@ -35,42 +34,11 @@ Excel에서 복사한 표를 Obsidian 문서에 관리형 asset으로 붙여넣�
 
 편집 가능한 Markdown 표가 필요하다면 Excel-to-Markdown 플러그인이 더 적합합니다. 시각적 미리보기와 HTML 원본 보존이 중요하다면 이 플러그인이 의도한 사용처입니다.
 
-## Windows helper 유무에 따른 UX
+## Windows에서 서식 보존
 
-이 플러그인은 helper 없이도 기본 기능을 사용할 수 있습니다. 다만 Windows에서 Excel과 HTML 서식을 왕복하는 품질은 helper가 있을 때 가장 안정적입니다.
+클립보드를 읽을 때 Excel의 스타일이 제거되지 않도록 원본 HTML을 요청합니다. 구형 Obsidian 설치본에서는 일반 읽기로 동작해 서식 일부가 사라질 수 있습니다. 이 경우 최신 데스크톱 설치 프로그램으로 업데이트하세요. 노트에는 원본 HTML을 직접 실행하지 않고 이미지 미리보기를 표시합니다. 저장한 HTML에는 로컬 파일 경로나 외부 참조가 포함될 수 있으므로 공유 전 확인하세요.
 
-helper는 작은 Rust native 실행 파일입니다. Windows의 `HTML Format` 클립보드 포맷, 즉 CF_HTML을 직접 읽고 씁니다. CF_HTML은 단순 HTML 문자열이 아니라 `StartHTML`, `EndHTML`, `StartFragment`, `EndFragment` 오프셋 헤더가 포함된 Windows 전용 클립보드 포맷입니다. Excel은 이 포맷을 브라우저 표준 `text/html`보다 안정적으로 해석하는 경우가 많습니다.
-
-### helper가 없을 때
-
-- `Excel 표(HTML) 붙여넣기`는 브라우저/Electron Clipboard API로 `text/html`과 `image/png`를 읽습니다.
-- asset 생성, 이미지 미리보기, `table.html`, `table.search.md`, 교체/삭제 기능은 그대로 동작합니다.
-- `HTML` 버튼은 표준 Clipboard API로 `text/html`과 `text/plain`을 클립보드에 씁니다.
-- 브라우저, 메일, 문서 편집기 등에 HTML로 붙여넣는 용도는 동작할 가능성이 높습니다.
-- Excel에 다시 붙여넣을 때는 환경에 따라 표 구조만 유지되거나, 서식/병합/폭/색상 일부가 깨질 수 있습니다.
-- helper가 없거나 실행에 실패하면 플러그인은 자동으로 이 fallback 경로를 사용하고, 가능한 경우 `Notice`로 안내합니다.
-
-### helper가 있을 때
-
-- Windows Desktop 환경에서 helper 실행 파일을 찾으면, Excel 클립보드 HTML을 native CF_HTML 경로로 먼저 읽습니다.
-- `HTML` 버튼을 누르면 저장된 HTML을 Windows `HTML Format`으로 클립보드에 직접 씁니다.
-- 동시에 `CF_UNICODETEXT`, `CF_TEXT`, `CF_OEMTEXT` fallback도 함께 설정해 Excel 외 앱에서도 붙여넣기 가능성을 높입니다.
-- Excel에 다시 붙여넣을 때 표 구조와 HTML 서식이 유지될 가능성이 helper 없는 경로보다 높습니다.
-- helper는 Windows에서만 사용되며, macOS/Linux 또는 helper가 없는 Windows 환경에서는 표준 Clipboard API fallback으로 동작합니다.
-
-### 사용자가 체감하는 차이
-
-| 작업 | helper 없음 | helper 있음 |
-| --- | --- | --- |
-| Obsidian에 Excel 표 저장 | 동작 | 동작 |
-| 이미지 미리보기 렌더링 | 동작 | 동작 |
-| 검색용 `table.search.md` 생성 | 동작 | 동작 |
-| asset 교체/삭제 | 동작 | 동작 |
-| HTML을 브라우저/문서 앱에 복사 | 대체로 동작 | 대체로 동작 |
-| HTML을 Excel에 다시 붙여넣기 | 환경 의존 | 더 안정적 |
-| Excel 원본 수준 서식 왕복 | 보장 어려움 | 가장 권장되는 경로 |
-
-정리하면, helper는 기본 저장 기능을 위한 필수 요소가 아니라 **Windows Excel 서식 왕복 품질을 높이는 선택 구성**입니다.
+HTML은 통합 문서 백업이 아닙니다. 수식, 표시 자릿수 밖의 값, 숫자를 기호로 표시하는 사용자 지정 형식, 행 높이와 열 너비 등은 원본과 달라질 수 있습니다. 정확한 수치가 필요하면 원본 `.xlsx`를 보관하세요. 이전에 서식이 빠진 채 저장된 표는 Excel에서 다시 복사한 후 교체하세요.
 
 ## 사용 흐름
 
@@ -129,8 +97,7 @@ Windows 시연에는 `with-helper` ZIP을 사용했습니다. 예제 표의 병�
 - `manifest.json`: Obsidian 플러그인 메타데이터
 - `esbuild.config.mjs`: `main.ts`를 `main.js`로 번들링하는 설정
 - `.github/workflows/build-plugin.yml`: GitHub Actions에서 배포 산출물을 만들고 태그 Release에 첨부
-- `helper/`: Windows CF_HTML 읽기/쓰기를 위한 Rust native helper
-- `bin/`: 배포 시 native helper 실행 파일을 두는 위치
+- `excel-clipboard.ts`: Excel 서식 읽기 및 클립보드용 HTML 구성
 
 ## 빌드
 
@@ -148,24 +115,6 @@ npm run build
 
 `main.js`는 생성된 번들 파일입니다. Git에는 커밋하지 않고, GitHub Actions가 Release 산출물로 생성합니다.
 
-Windows native helper를 빌드할 때는 Rust toolchain이 필요합니다.
-
-```bash
-npm run build:helper:win64
-```
-
-빌드된 helper 실행 파일은 배포 전에 다음 위치에 맞춰 둡니다.
-
-```text
-bin/excel-html-clipboard-win32-x64.exe
-```
-
-arm64 Windows용 helper는 다음 이름을 사용합니다.
-
-```text
-bin/excel-html-clipboard-win32-arm64.exe
-```
-
 ## 설치 방법
 
 1. Windows 설치 파일을 내려받아 실행하고, Obsidian에서 로컬 보관함을 열거나 만듭니다. [Obsidian 다운로드](https://obsidian.md/download)
@@ -173,18 +122,16 @@ bin/excel-html-clipboard-win32-arm64.exe
 3. 압축을 푼 `excel-html-paste` 폴더를 보관함의 `.obsidian/plugins/`에 복사합니다. `plugins` 폴더가 없으면 만듭니다.
 4. Obsidian의 **설정 → 커뮤니티 플러그인**에서 사용을 허용하고, **설치된 플러그인** 목록에서 **Excel HTML Paste**를 켭니다. 목록에 나타나지 않으면 새로고침합니다.
 
-`with-helper` ZIP을 설치하면 아래 구조가 됩니다.
+단일 ZIP의 설치 구조입니다.
 
 ```text
 .obsidian/plugins/excel-html-paste/
   manifest.json
   main.js
   styles.css
-  bin/
-    excel-html-clipboard-win32-x64.exe
 ```
 
-`no-helper` ZIP에는 플러그인 파일 세 개가 들어 있습니다. 직접 빌드한 helper를 사용하려면 위 구조의 `bin/`에 실행 파일을 넣습니다. [Helper 빌드 방법](helper/README.md)
+업데이트 후 이전 버전의 `bin/` 안에 남은 클립보드 실행 파일은 사용하지 않습니다. 이전 버전으로 되돌릴 계획이 없다면 해당 실행 파일만 삭제해도 됩니다.
 
 ## 동작 메모
 
